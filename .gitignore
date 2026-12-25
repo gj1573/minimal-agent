@@ -1,0 +1,16 @@
+# 本地密钥文件一律忽略
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.*
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+# WorkBuddy 内部工作日志，不纳入提交
+.workbuddy/
+# 原题不纳入本仓库
+/2026年后端(Agent方向)开发笔试题.md

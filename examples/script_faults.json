@@ -1,0 +1,30 @@
+[
+  {
+    "content": null,
+    "tool_calls": [
+      {
+        "id": "c_ok",
+        "type": "function",
+        "function": {
+          "name": "calculator",
+          "arguments": "{\"op\":\"mul\",\"a\":12,\"b\":7}"
+        }
+      }
+    ]
+  },
+  {"content": "12 乘以 7 等于 84"},
+  {
+    "content": null,
+    "tool_calls": [
+      {
+        "id": "c_bad",
+        "type": "function",
+        "function": {
+          "name": "calculator",
+          "arguments": "{\"op\":\"div\",\"a\":1,\"b\":0}"
+        }
+      }
+    ]
+  },
+  {"content": "除零不成功，已如实告知你。"}
+]

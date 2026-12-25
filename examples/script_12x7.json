@@ -1,0 +1,20 @@
+[
+  {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+      {
+        "id": "call_demo_1",
+        "type": "function",
+        "function": {
+          "name": "calculator",
+          "arguments": "{\"op\": \"mul\", \"a\": 12, \"b\": 7}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": "12 × 7 = 84"
+  }
+]

@@ -1,0 +1,31 @@
+{
+  "查一下商品 P100 的单价，算 3 件总价，记成采购待办": [
+    {
+      "content": null,
+      "tool_calls": [{"id": "c_a1_1", "type": "function", "function": {"name": "search", "arguments": "{\"query\": \"P100\"}"}}]
+    },
+    {
+      "content": null,
+      "tool_calls": [{"id": "c_a1_2", "type": "function", "function": {"name": "calculator", "arguments": "{\"op\": \"mul\", \"a\": 80, \"b\": 3}"}}]
+    },
+    {
+      "content": null,
+      "tool_calls": [{"id": "c_a1_3", "type": "function", "function": {"name": "todo", "arguments": "{\"op\": \"add\", \"item\": \"采购 P100 3 件，总价 240 元\"}"}}]
+    },
+    {"content": "P100 单价 80 元，3 件共 240 元，已记为采购待办。"}
+  ],
+  "记一条写周报的待办": [
+    {
+      "content": null,
+      "tool_calls": [{"id": "c_a2_1", "type": "function", "function": {"name": "todo", "arguments": "{\"op\": \"add\", \"item\": \"写周报\"}"}}]
+    },
+    {"content": "已记下：写周报。"}
+  ],
+  "列出我的待办": [
+    {
+      "content": null,
+      "tool_calls": [{"id": "c_list_1", "type": "function", "function": {"name": "todo", "arguments": "{\"op\": \"list\"}"}}]
+    },
+    {"content": "已列出当前窗口的待办（见工具结果）。"}
+  ]
+}
