@@ -5,100 +5,155 @@
 执行器；核心循环、响应解析、工具注册与参数校验、会话隔离、上下文构造与压缩、
 trace 日志全部自行实现。
 
-## 1. 安装
-
-- 需要 Python 3.13（本机验证过 3.13.14 / 3.13.12）。**无需安装任何第三方包**，
-  只用 `unittest`、`urllib.request`、`dataclasses`、`concurrent.futures`、`hashlib`、`uuid`、`json`。
-- 取得代码后进入项目根目录即可运行；`.gitignore` 已忽略 `.env`、`.env.*`、`*.key`、`*.pem`、
-  `secrets.*`、`__pycache__/`。
-- 配置只从环境变量读取，**代码和仓库里不写 LLM API 密钥**。`.env.example` 只给空值示例：
-
-```text
-AGENT_API_BASE=
-AGENT_API_KEY=
-AGENT_MODEL=
-AGENT_TIMEOUT=30
-```
-
-| 变量名 | 用途 | 示例值 |
-| --- | --- | --- |
-| `AGENT_API_BASE` | 兼容接口的基址（内部会补 `/chat/completions`） | `https://api.deepseek.com` |
-| `AGENT_API_KEY` | 请求头 `Authorization: Bearer <值>` 使用，不打印、不入日志 | （本地环境变量，勿写入文件） |
-| `AGENT_MODEL` | 模型 ID | `deepseek-flash` |
-| `AGENT_TIMEOUT` | HTTP 超时秒数，默认 30 | `60` |
-
-`client_from_env()` 读以上四个变量；缺失时 CLI 打印配置错误并退出（退出码 2），不显示密钥值。
-真实模型不是运行离线演示与测试的前提，第二章的演示全部离线。
-
-## 2. 启动与测试命令
+## 1. 环境准备（无需安装依赖）
 
 ```bash
-# 全套离线测试（无需联网）
+python --version      # 需要 Python 3.13（本机验证过 3.13.14 / 3.13.13 / 3.13.12）
+```
+
+- **不需要 `pip install`**：只用 Python 标准库（`unittest`、`urllib.request`、`dataclasses`、
+  `concurrent.futures`、`hashlib`、`uuid`、`json`）。
+- 在**项目根目录**执行下面所有命令（能看到 `cli.py`、`agent/`、`examples/` 即可）。
+- **密钥不写进代码和仓库**：`.gitignore` 已忽略 `.env`、`*.key`、`*.pem`、`secrets.*`、
+  `.workbuddy/`。本项目**不会自动读取 `.env` 文件**，密钥只从环境变量读取。
+
+真实模型需要的 4 个环境变量（离线演示和测试都不需要）：
+
+| 变量名 | 用途 | 本项目的取值 |
+| --- | --- | --- |
+| `AGENT_API_BASE` | OpenAI-compatible 接口基址（内部补 `/chat/completions`） | `https://api.deepseek.com` |
+| `AGENT_API_KEY` | `Authorization: Bearer <值>`，不打印、不入日志 | 由 `DEEPSEEK_API_KEY` 临时映射 |
+| `AGENT_MODEL` | 模型 ID | `deepseek-flash` |
+| `AGENT_TIMEOUT` | HTTP 超时（秒） | `60` |
+
+`client_from_env()` 读取以上变量；缺失时 CLI 打印 `[配置错误] missing model config` 并以退出码 2 结束，
+不显示密钥值。`.env.example` 只给空值示例，不含任何真实密钥。
+
+## 2. 启动与测试（按场景选一条）
+
+### 路线 A：离线体验（不需要 Key，不需要联网）
+
+第一次运行建议先走这条，确认本机环境可用：
+
+```bash
+# 1) 跑全部 32 个离线测试
 python -m unittest discover -s tests -v
 
-# 离线单次演示：算 12 × 7（脚本替身，2 次模型调用 / 1 次工具执行）
+# 2) 单次提问：脚本替身代替模型，输出 12 × 7 = 84
 python cli.py --script examples/script_12x7.json "算一下 12 乘 7"
 
-# 离线多窗口 REPL 演示
+# 3) 进入交互式多窗口演示（输入 /quit 退出）
 python cli.py --script examples/script_conversation.json
 
-# 离线故障与 trace 日志演示
+# 4) 故障与脱敏 trace 日志演示
 python cli.py --trace --script examples/script_faults.json
-
-# 真实模型（自行在本地加载环境变量后执行，命令里只引用变量名）
-AGENT_API_BASE=https://api.deepseek.com AGENT_API_KEY="$DEEPSEEK_API_KEY" \
-  AGENT_MODEL=deepseek-flash AGENT_TIMEOUT=60 python cli.py
 ```
 
-上面真实模型那条命令已固化为 `run.sh`（只引用 `DEEPSEEK_API_KEY` 变量名，不含密钥值）：
+带 `--script` 时客户端是**脚本替身**（`ScriptedModelClient` / `RoutingScriptedClient`），
+不请求真实模型；输出开头会打印 `[client] ScriptedModelClient` 或 `RoutingScriptedClient`。
+不带 `--script` 才走真实模型 `HttpModelClient`。
 
-```bash
-bash run.sh                      # 交互式 REPL
-bash run.sh "算一下 12 乘 7"      # 单次提问
-bash run.sh --trace "1 除以 0"   # 透传任意 CLI 参数
-```
+### 路线 B：连接真实模型（需要你自己的 Key）
 
-`.env` 不会被自动加载，密钥无需写入文件；`run.sh` 只是把四个 `AGENT_*` 变量
-在单次命令里临时映射好。若系统环境变量里没有 `DEEPSEEK_API_KEY`，脚本会直接报错退出。
+**前置条件**：系统环境变量里已配置 `DEEPSEEK_API_KEY`（只引用变量名，不打印、不落盘）。
+下面三种启动方式任选一种：
 
-**Windows PowerShell 注意**：PowerShell 里直接敲 `bash` 可能解析到
-`C:\WINDOWS\system32\bash.exe`（WSL relay）；WSL 未装发行版时会报
-`execvpe(/bin/bash) failed: No such file or directory`。三种已验证的做法：
+#### ① Windows PowerShell（最简，推荐）
 
 ```powershell
-# ① 最简：直接在 PowerShell 里临时映射（关闭窗口即失效，不落盘）
 $env:AGENT_API_BASE="https://api.deepseek.com"
 $env:AGENT_API_KEY=$env:DEEPSEEK_API_KEY
 $env:AGENT_MODEL="deepseek-flash"
 $env:AGENT_TIMEOUT="60"
-python cli.py                      # 进 REPL；或 python cli.py "算一下 12 乘 7"
 
-# ② 用 Git Bash 的完整路径跑现有 run.sh
-& "C:\Program Files\Git\bin\bash.exe" run.sh "算一下 12 乘 7"
-
-# ③ PowerShell 版脚本（若执行策略拦截 .\run.ps1，用 Bypass 启动）
-powershell -ExecutionPolicy Bypass -NoProfile -File .\run.ps1 "算一下 12 乘 7"
+python cli.py                       # 进入交互式 REPL
+python cli.py "算一下 12 乘 7"       # 或单次提问后退出
 ```
 
-`run.ps1` 与 `run.sh` 逻辑一致，并在 `finally` 里恢复原有环境变量，密钥不会残留在会话中。
+这 4 个变量只在**当前 PowerShell 窗口**生效，关掉窗口即失效。
 
-不带 `--script` 时走 `HttpModelClient`；带 `--script` 时按 JSON 形态选择
-`RoutingScriptedClient`（dict，按用户消息路由）或 `ScriptedModelClient`（list，顺序返回）。
+#### ② Windows PowerShell 一键脚本（不想每次敲 4 行）
 
-REPL 命令（程序侧处理，不经过模型）：
+```powershell
+powershell -ExecutionPolicy Bypass -NoProfile -File .\run.ps1 "算一下 12 乘 7"
+# 省略最后的提问则进入交互式 REPL
+```
+
+`run.ps1` 临时设置上述 4 个变量，并在 `finally` 中恢复原环境变量，密钥不会残留在会话中。
+
+#### ③ Git Bash / macOS / Linux 一键脚本
+
+```bash
+bash run.sh                      # 进入交互式 REPL
+bash run.sh "算一下 12 乘 7"      # 单次提问
+bash run.sh --trace "1 除以 0"   # 透传任意 CLI 参数
+```
+
+`run.sh` 把系统环境变量 `DEEPSEEK_API_KEY` 临时映射给 `AGENT_API_KEY`，不读取、不打印密钥值。
+若系统未设置 `DEEPSEEK_API_KEY`，脚本会直接报错退出。
+
+> **PowerShell 里直接敲 `bash run.sh` 报错？** Windows 上 `bash` 可能解析到
+> `C:\WINDOWS\system32\bash.exe`（WSL relay），未装 WSL 发行版时报
+> `execvpe(/bin/bash) failed: No such file or directory`。改用方式 ① / ②，
+> 或用 Git Bash 完整路径：
+> `& "C:\Program Files\Git\bin\bash.exe" run.sh "算一下 12 乘 7"`。
+
+#### 任何 shell 都可用的通用写法
+
+```bash
+AGENT_API_BASE=https://api.deepseek.com AGENT_API_KEY="$DEEPSEEK_API_KEY" \
+  AGENT_MODEL=deepseek-flash AGENT_TIMEOUT=60 python cli.py
+```
+
+换其他兼容接口时，只需改 `AGENT_API_BASE`、`AGENT_MODEL` 和对应的 Key 环境变量。
+
+### 启动报错速查
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `[配置错误] missing model config`，退出码 2 | 四个 `AGENT_*` 变量不全；`.env` 不会被自动加载 | 按路线 B 设置环境变量 |
+| 已填 `.env` 仍报 `[配置错误]` | 代码不读取 `.env`；且 `.env` 中的 `AGENT_API_KEY="$DEEPSEEK_API_KEY"` 是字面字符串，不会展开成密钥 | 按路线 B ① / ② / ③ 在进程里临时映射，不要把真实密钥写入 `.env` |
+| `DEEPSEEK_API_KEY is not set` | 系统环境变量没有该 Key | 先在 Windows 用户/系统环境变量中配置 |
+| `execvpe(/bin/bash) failed` | PowerShell 命中 WSL relay | 改用 PowerShell 方式 ① / ② 或 Git Bash 完整路径 |
+| 打印 `[client] ScriptedModelClient`，发了真实提问却没反应 | 命令里带了 `--script`，脚本表没有该输入 | 真实模型请去掉 `--script` |
+
+### 交互式 REPL 怎么用
+
+启动后输入自然语言即可对话；`/` 开头的是程序命令（不经过模型）：
 
 | 命令 | 作用 |
 | --- | --- |
-| `/switch A 1` | 同时切换用户与窗口 |
+| `/switch A 1` | 同时切换用户与窗口（切回时保留该窗口的历史与待办） |
 | `/user A`、`/win 2` | 单独切换用户 / 窗口 |
-| `/todos` | 直接查看当前窗口待办（程序状态，不经过模型） |
+| `/todos` | 查看当前窗口待办（程序状态，不经过模型） |
 | `/history` | 查看当前窗口历史的角色序列 |
 | `/quit` | 退出 |
 
-可调参数：`--max-model-calls`（默认 8，上限 A）、`--history-budget`（默认 20，上限 B）、
-`--keep-recent-turns`（默认 2）、`--max-tool-content-chars`（默认 2000）、
-`--tool-timeout`（默认 5.0 秒）、`--trace`、`--user`、`--win`。
-CLI 启动会打印 `[limits] A: ... | B: ... | tool_timeout=...`。
+一次典型会话：
+
+```text
+A/1> 查一下商品 P100 的单价，算 3 件总价，记成采购待办
+A/1> /todos
+A/1> 改成 5 件呢？只算价格。
+A/1> /switch A 2
+A/2> 记一条写周报的待办
+A/2> /quit
+```
+
+### 可调参数与 trace
+
+| 参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `--max-model-calls` | 8 | 上限 A：本次请求内最多请求模型几次 |
+| `--history-budget` | 20 | 上限 B：跨请求历史放进模型输入的消息条数预算 |
+| `--keep-recent-turns` | 2 | 压缩时至少完整保留的近期轮次数 |
+| `--max-tool-content-chars` | 2000 | 单个工具结果进入模型输入的字符上限 |
+| `--tool-timeout` | 5.0 | 单次工具执行超时（秒）；写入类超时停止循环避免重复写入 |
+| `--trace` | 关 | 打印本轮脱敏 trace 日志 |
+| `--user` / `--win` | `A` / `1` | 启动时所在的用户与窗口 |
+
+例如小预算压缩演示：`python cli.py --history-budget 4 --keep-recent-turns 1`。
+CLI 启动总会打印 `[limits] A: ... | B: ... | tool_timeout=...`，便于确认当前配置。
 
 ## 3. 演示对话（可手动复现）
 
