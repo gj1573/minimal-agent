@@ -14,6 +14,7 @@ SessionKey = tuple[str, str]
 class SessionState:
     history: list[Message] = field(default_factory=list)
     todos: list[dict] = field(default_factory=list)
+    last_request: tuple[str, str] | None = None  # 请求 ID 和原文，供本窗口 /retry
 
 
 class SessionStore:

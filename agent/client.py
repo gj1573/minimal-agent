@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import urllib.request
 from abc import ABC, abstractmethod
@@ -49,10 +50,10 @@ class ScriptedModelClient(ModelClient):
 
 
 class RoutingScriptedClient(ModelClient):
-    """测试替身：按 (当前用户消息, 本请求内已回写的工具结果数) 路由的脚本表。
+    """测试替身：按 (当前用户消息, 本请求内已回写的工具调用批数) 路由的脚本表。
 
     scripts: { user_text: [assistant message, ...] }
-    step 由"最后一条 user 消息之后的 tool 消息数量"得出，正好对应本轮第几次
+    step 由最后一条 user 消息之后带 tool_calls 的 assistant 消息数得出，对应本轮第几次
     请求模型。它不读取任何会话标识——同一段脚本可在不同窗口复用，读写哪个窗口
     完全由程序注入的 ToolContext 决定。calls 同样记录实际模型输入。
     """
@@ -77,7 +78,8 @@ class RoutingScriptedClient(ModelClient):
         if index < 0:
             raise ModelClientError("no user message in model input")
         text = messages[index].get("content")
-        step = sum(1 for m in messages[index + 1:] if m.get("role") == "tool")
+        step = sum(1 for m in messages[index + 1:]
+                   if m.get("role") == "assistant" and m.get("tool_calls"))
         sequence = self._scripts.get(text)
         if sequence is None:
             raise ModelClientError(f"no script for user text: {text!r}")
@@ -100,6 +102,8 @@ class HttpModelClient(ModelClient):
         model: str,
         timeout: float = 30.0,
     ) -> None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ModelClientError("AGENT_TIMEOUT must be a finite positive number")
         if not base_url or not api_key or not model:
             raise ModelClientError(
                 "missing model config: AGENT_API_BASE / AGENT_API_KEY / AGENT_MODEL"
@@ -123,7 +127,7 @@ class HttpModelClient(ModelClient):
         }
         req = urllib.request.Request(
             url,
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self._api_key}",

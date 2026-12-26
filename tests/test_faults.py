@@ -129,6 +129,45 @@ class TestTerminatingFaults(unittest.TestCase):
 
 
 class TestToolTimeout(unittest.TestCase):
+    def test_todo_timeout_depends_on_validated_operation(self):
+        for op in ("list", "add"):
+            with self.subTest(op=op):
+                registry = ToolRegistry(timeout_s=0.01)
+                registry.register(replace(todo_spec(), handler=lambda a, c: time.sleep(0.05)))
+                client = ScriptedModelClient([
+                    call_message("c", "todo", {"op": op, "item": "写"}),
+                    final("超时"),
+                ])
+                result = AgentRuntime(client, registry).run("试")
+                execution = result.tool_executions[0]
+                self.assertEqual(execution.error_kind, "timeout")
+                self.assertEqual(execution.uncertain, op == "add")
+                self.assertEqual(execution.mutating, op == "add")
+                if op == "list":
+                    self.assertTrue(tool_payloads(client)[0]["is_error"])
+                    self.assertEqual((result.status, result.model_calls), ("ok", 2))
+                    self.assertIsNone(result.user_message)
+                else:
+                    self.assertEqual((result.status, result.model_calls), ("uncertain_write", 1))
+                    self.assertIn("不确定", result.user_message)
+
+    def test_successful_list_is_not_a_write_receipt(self):
+        client, runtime = make([call_message("t", "todo", {"op": "list"}), final("新结果")],
+                               [todo_spec()], max_model_calls=1)
+        first = runtime.run("查", request_id="id")
+        self.assertNotIn("已写入", first.user_message)
+        self.assertEqual(runtime.run("查", request_id="id").answer, "新结果")
+        self.assertEqual(len(client.calls), 2)
+
+    def test_invalid_args_never_call_mutating_predicate(self):
+        seen = []
+        registry = ToolRegistry()
+        registry.register(replace(todo_spec(), mutating=lambda args: seen.append(args) or True))
+        result = registry.execute("todo", {}, "bad", ToolContext("A", "1", []))
+        self.assertEqual(result.error_kind, "validation")
+        self.assertFalse(result.mutating)
+        self.assertEqual(seen, [])
+
     @staticmethod
     def slow_calculator(args, ctx):
         time.sleep(0.30)

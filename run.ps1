@@ -8,7 +8,8 @@
 #   .\run.ps1 --trace "1 / 0"        pass through any CLI args
 $ErrorActionPreference = "Stop"
 if (-not $env:DEEPSEEK_API_KEY) {
-    throw "DEEPSEEK_API_KEY is not set; configure it in Windows user/system environment variables first"
+    [Console]::Error.WriteLine("DEEPSEEK_API_KEY is not set; configure it in Windows user/system environment variables first")
+    exit 2
 }
 
 $names = @("AGENT_API_BASE", "AGENT_API_KEY", "AGENT_MODEL", "AGENT_TIMEOUT")
@@ -21,7 +22,8 @@ try {
     $env:AGENT_API_KEY  = $env:DEEPSEEK_API_KEY
     $env:AGENT_MODEL    = "deepseek-flash"
     $env:AGENT_TIMEOUT  = "60"
-    & python cli.py @args
+    & python -B "$PSScriptRoot/cli.py" @args
+    $code = $LASTEXITCODE
 } finally {
     # Restore the caller's environment so the key does not linger in the session.
     foreach ($name in $names) {
@@ -32,3 +34,4 @@ try {
         }
     }
 }
+exit $code

@@ -42,9 +42,9 @@ class ToolSpec:
     description: str
     parameters: Schema
     handler: Callable[[dict, ToolContext], Any]
-    # 是否会产生非幂等写入。执行超时且 mutating=True 时结果不确定，
-    # 循环据此停止，避免模型自动重试导致重复写入。
-    mutating: bool = False
+    # 单一用途工具可静态设置，混合工具按已校验的实参判定。
+    mutating: bool | Callable[[dict], bool] = False
+    write_hint: str = "请先核查结果，避免重复写入。"
 
     def to_model_schema(self) -> dict:
         return {
@@ -71,6 +71,8 @@ class ToolExecution:
     uncertain: bool = False
     # unknown_tool / validation / handler / timeout，成功时为 None
     error_kind: str | None = None
+    mutating: bool = False
+    write_hint: str = ""
 
 
 def _check_value(key: str, value: Any, sub: Schema) -> None:
@@ -142,7 +144,7 @@ class ToolRegistry:
             return future.result(timeout=self._timeout_s)
         except concurrent.futures.TimeoutError as exc:
             raise ToolTimeoutError(
-                f"{spec.name} exceeded {self._timeout_s}s; outcome uncertain"
+                f"{spec.name} exceeded {self._timeout_s}s"
             ) from exc
 
     def execute(self, name: str, arguments: dict, call_id: str,
@@ -152,6 +154,7 @@ class ToolRegistry:
         spec = self._specs.get(name)
         error_kind: str | None = None
         uncertain = False
+        mutating = False
         if spec is None:
             outcome, ok = {"error": f"unknown tool: {name}"}, False
             error_kind = "unknown_tool"
@@ -163,18 +166,21 @@ class ToolRegistry:
                 error_kind = "validation"
             else:
                 try:
+                    mutating = spec.mutating(arguments) if callable(spec.mutating) else spec.mutating
                     outcome, ok = self._invoke(spec, arguments, ctx), True
                 except ToolTimeoutError as exc:
                     # 工具失败不伪装成成功；写入类工具超时 => 副作用不确定
                     outcome, ok = {"error": f"{type(exc).__name__}: {exc}"}, False
                     error_kind = "timeout"
-                    uncertain = spec.mutating
+                    uncertain = mutating
                 except Exception as exc:
                     outcome, ok = {"error": f"{type(exc).__name__}: {exc}"}, False
                     error_kind = "handler"
         elapsed = (time.perf_counter() - started) * 1000
         return ToolExecution(call_id, name, arguments, ok, outcome, elapsed,
-                             uncertain=uncertain, error_kind=error_kind)
+                             uncertain=uncertain, error_kind=error_kind,
+                             mutating=mutating,
+                             write_hint=spec.write_hint if mutating else "")
 
 
 # ---- calculator ----
@@ -292,7 +298,8 @@ def todo_spec() -> ToolSpec:
         description="管理当前会话的待办：add 新增一条（需 item），list 列出全部。不需要也不能指定用户或窗口。",
         parameters=TODO_SCHEMA,
         handler=todo_handler,
-        mutating=True,   # add 是非幂等写入；超时后结果不确定，禁止自动重试
+        mutating=lambda args: args["op"] == "add",
+        write_hint="请先查看 /todos，避免重复添加。",
     )
 
 
